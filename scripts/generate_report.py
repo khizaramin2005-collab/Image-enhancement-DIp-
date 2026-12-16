@@ -6,7 +6,6 @@ import argparse
 import sys
 from pathlib import Path
 
-import cv2
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -17,6 +16,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import (
     Image as RLImage,
+    KeepTogether,
     PageBreak,
     Paragraph,
     SimpleDocTemplate,
@@ -35,6 +35,9 @@ from dip_underwater.visualization import bgr_to_rgb, plot_histogram_comparison
 FIG_DIR = ROOT / "outputs" / "report_figures"
 REPORT_DIR = ROOT / "report"
 
+# A4 width = 8.27 in; with 0.75 in left & right margins, usable content width = 6.77 in
+CONTENT_WIDTH = A4[0] - 1.5 * inch
+
 
 def _generate_figures() -> dict[str, object]:
     """Run the pipeline on all samples and generate figures + summary tables."""
@@ -44,8 +47,8 @@ def _generate_figures() -> dict[str, object]:
 
     sample_files = sorted(samples_dir.glob("*.png"))
     eval_rows = []
+    timing_rows = []
 
-    # 1. Batch comparison & side-by-side figures
     for idx, spath in enumerate(sample_files):
         cfg = PRESETS["Balanced Default"]
         res = enhance_image(spath, config=cfg)
@@ -57,41 +60,40 @@ def _generate_figures() -> dict[str, object]:
             {
                 "Image": spath.name,
                 "Time (ms)": f"{res.total_time_ms:.1f}",
-                "UIQM (Orig -> Enh)": f"{met['Original UIQM']:.2f} -> {met['Enhanced UIQM']:.2f}",
-                "UCIQE (Orig -> Enh)": f"{met['Original UCIQE']:.2f} -> {met['Enhanced UCIQE']:.2f}",
-                "PSNR dB (Orig -> Enh)": (
-                    f"{met['Original PSNR (dB)']:.2f} -> {met['Enhanced PSNR (dB)']:.2f}"
+                "UIQM": f"{met['Original UIQM']:.2f} → {met['Enhanced UIQM']:.2f}",
+                "UCIQE": f"{met['Original UCIQE']:.2f} → {met['Enhanced UCIQE']:.2f}",
+                "PSNR": (
+                    f"{met['Original PSNR (dB)']:.2f} → {met['Enhanced PSNR (dB)']:.2f}"
                     if met["Enhanced PSNR (dB)"] is not None
                     else "N/A"
                 ),
-                "SSIM (Orig -> Enh)": (
-                    f"{met['Original SSIM']:.3f} -> {met['Enhanced SSIM']:.3f}"
+                "SSIM": (
+                    f"{met['Original SSIM']:.3f} → {met['Enhanced SSIM']:.3f}"
                     if met["Enhanced SSIM"] is not None
                     else "N/A"
                 ),
             }
         )
 
-        # Save side-by-side figure
-        fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), dpi=150)
+        # Side-by-side comparison figure
+        fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), dpi=150)
         axes[0].imshow(bgr_to_rgb(res.original))
-        axes[0].set_title(f"Original ({spath.stem})")
+        axes[0].set_title(f"Original ({spath.stem})", fontsize=10.5)
         axes[0].axis("off")
         axes[1].imshow(bgr_to_rgb(res.enhanced))
-        axes[1].set_title("Enhanced (6-Stage Pipeline)")
+        axes[1].set_title("Enhanced (6-Stage Pipeline)", fontsize=10.5)
         axes[1].axis("off")
-        fig.tight_layout()
+        fig.tight_layout(pad=1.0)
         fig.savefig(FIG_DIR / f"compare_{spath.stem}.png", bbox_inches="tight")
         plt.close(fig)
 
-        # Save stage-by-stage grid & histogram for first sample (blue cast)
         if idx == 0:
-            fig_s, axes_s = plt.subplots(2, 3, figsize=(12, 6.2), dpi=150)
+            fig_s, axes_s = plt.subplots(2, 3, figsize=(12, 6.0), dpi=150)
             for ax, (st_name, st_img) in zip(axes_s.ravel(), res.stages.items()):
                 ax.imshow(bgr_to_rgb(st_img))
                 ax.set_title(st_name, fontsize=10)
                 ax.axis("off")
-            fig_s.tight_layout()
+            fig_s.tight_layout(pad=1.0)
             fig_s.savefig(FIG_DIR / "stage_progression.png", bbox_inches="tight")
             plt.close(fig_s)
 
@@ -99,13 +101,10 @@ def _generate_figures() -> dict[str, object]:
             fig_h.savefig(FIG_DIR / "histogram_comparison.png", bbox_inches="tight", dpi=150)
             plt.close(fig_h)
 
-            # Timing breakdown
-            timing_rows = [
-                {"Stage": k, "Execution Time (ms)": f"{v:.2f}"} for k, v in res.timings_ms.items()
-            ]
+            timing_rows = [{"Stage": k, "Execution Time (ms)": f"{v:.2f}"} for k, v in res.timings_ms.items()]
             timing_rows.append({"Stage": "Total Pipeline", "Execution Time (ms)": f"{res.total_time_ms:.2f}"})
 
-    # 2. Ablation study on sample_blue_cast.png
+    # Ablation study on sample_blue_cast.png
     target_sample = samples_dir / "sample_blue_cast.png"
     target_ref = load_and_resize(refs_dir / "sample_blue_cast.png", max_dim=1024)
     variants = {
@@ -144,15 +143,14 @@ def _generate_figures() -> dict[str, object]:
             }
         )
 
-    # Ablation bar chart
     df_abl = pd.DataFrame(ablation_rows)
-    fig_a, ax_a = plt.subplots(figsize=(8.5, 3.8), dpi=150)
+    fig_a, ax_a = plt.subplots(figsize=(8.5, 3.6), dpi=150)
     x = np.arange(len(df_abl))
     width = 0.35
-    ax_a.bar(x - width / 2, df_abl["UIQM"], width, label="UIQM", color="#1f77b4")
-    ax_a.bar(x + width / 2, df_abl["UCIQE"], width, label="UCIQE", color="#ff7f0e")
+    ax_a.bar(x - width / 2, df_abl["UIQM"], width, label="UIQM", color="#1B365D")
+    ax_a.bar(x + width / 2, df_abl["UCIQE"], width, label="UCIQE", color="#D97706")
     ax_a.set_xticks(x)
-    ax_a.set_xticklabels(df_abl["Variant"], rotation=12)
+    ax_a.set_xticklabels(df_abl["Variant"], rotation=10)
     ax_a.set_ylabel("Quality Score (Higher is Better)")
     ax_a.set_title("Ablation Study: Individual Stages vs. Full 6-Stage Pipeline")
     ax_a.legend()
@@ -161,7 +159,7 @@ def _generate_figures() -> dict[str, object]:
     fig_a.savefig(FIG_DIR / "ablation_chart.png", bbox_inches="tight")
     plt.close(fig_a)
 
-    # 3. CCP Trade-off study: Denoise x CLAHE clip limit
+    # CCP Trade-off study
     tradeoff_rows = []
     for denoise in ["none", "median", "bilateral"]:
         for clip in [1.0, 2.0, 4.0]:
@@ -187,21 +185,45 @@ def _generate_figures() -> dict[str, object]:
     }
 
 
-def _styled_table(data: list[list[str]], col_widths: list[float] | None = None) -> Table:
-    t = Table(data, colWidths=col_widths, repeatRows=1)
+def _styled_table(
+    rows: list[list[str]],
+    col_widths: list[float],
+    align_left_cols: set[int] | None = None,
+) -> Table:
+    """Build a ReportLab table with Paragraph-wrapped cells so text never overflows."""
+    align_left_cols = align_left_cols or set()
+    base_styles = getSampleStyleSheet()
+    hdr_style = ParagraphStyle(
+        "TblHdr", parent=base_styles["Normal"], fontName="Helvetica-Bold", fontSize=9, leading=11.5, textColor=colors.white, alignment=TA_CENTER
+    )
+    cell_center = ParagraphStyle(
+        "TblCellC", parent=base_styles["Normal"], fontName="Helvetica", fontSize=8.8, leading=12, textColor=colors.HexColor("#1E293B"), alignment=TA_CENTER
+    )
+    cell_left = ParagraphStyle(
+        "TblCellL", parent=base_styles["Normal"], fontName="Helvetica", fontSize=8.8, leading=12, textColor=colors.HexColor("#1E293B"), alignment=TA_LEFT
+    )
+
+    wrapped: list[list[Paragraph]] = []
+    for r_idx, row in enumerate(rows):
+        wrapped_row = []
+        for c_idx, val in enumerate(row):
+            if r_idx == 0:
+                wrapped_row.append(Paragraph(str(val), hdr_style))
+            else:
+                st = cell_left if c_idx in align_left_cols else cell_center
+                wrapped_row.append(Paragraph(str(val), st))
+        wrapped.append(wrapped_row)
+
+    t = Table(wrapped, colWidths=col_widths, repeatRows=1, hAlign="CENTER")
     t.setStyle(
         TableStyle(
             [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1B365D")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("FONTSIZE", (0, 0), (-1, 0), 9),
-                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
-                ("FONTSIZE", (0, 1), (-1, -1), 8.5),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F2F5F9")]),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
                 ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 7),
                 ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
             ]
@@ -210,12 +232,27 @@ def _styled_table(data: list[list[str]], col_widths: list[float] | None = None) 
     return t
 
 
-def _add_page_number(canvas, doc):
+def _draw_cover_frame(canvas, doc):
+    canvas.saveState()
+    canvas.setStrokeColor(colors.HexColor("#1B365D"))
+    canvas.setLineWidth(1.5)
+    canvas.rect(0.55 * inch, 0.55 * inch, A4[0] - 1.1 * inch, A4[1] - 1.1 * inch)
+    canvas.restoreState()
+
+
+def _draw_content_frame(canvas, doc):
     canvas.saveState()
     canvas.setFont("Helvetica", 8.5)
     canvas.setFillColor(colors.HexColor("#64748B"))
-    canvas.drawString(0.75 * inch, 0.5 * inch, "CEN 444 (Digital Image Processing) — Bahria University Islamabad")
-    canvas.drawRightString(A4[0] - 0.75 * inch, 0.5 * inch, f"Page {doc.page}")
+    canvas.drawString(0.75 * inch, A4[1] - 0.52 * inch, "Underwater Image Enhancement Using DIP (CEN 444)")
+    canvas.drawRightString(A4[0] - 0.75 * inch, A4[1] - 0.52 * inch, "Bahria University Islamabad")
+    canvas.setStrokeColor(colors.HexColor("#CBD5E1"))
+    canvas.setLineWidth(0.5)
+    canvas.line(0.75 * inch, A4[1] - 0.58 * inch, A4[0] - 0.75 * inch, A4[1] - 0.58 * inch)
+
+    canvas.line(0.75 * inch, 0.62 * inch, A4[0] - 0.75 * inch, 0.62 * inch)
+    canvas.drawString(0.75 * inch, 0.45 * inch, "Khizar Amin (01-134232-231) & Saif Jahangir (01-134232-233)")
+    canvas.drawRightString(A4[0] - 0.75 * inch, 0.45 * inch, f"Page {doc.page}")
     canvas.restoreState()
 
 
@@ -225,62 +262,75 @@ def build_pdf(repo_url: str) -> Path:
     data = _generate_figures()
 
     styles = getSampleStyleSheet()
-    title_style = ParagraphStyle(
-        "CoverTitle", parent=styles["Title"], fontSize=22, leading=28, textColor=colors.HexColor("#0F294A"), alignment=TA_CENTER, spaceAfter=14
+    cover_uni = ParagraphStyle(
+        "CoverUni", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=13, leading=18, textColor=colors.HexColor("#334155"), alignment=TA_CENTER, spaceAfter=6
     )
-    subtitle_style = ParagraphStyle(
-        "CoverSub", parent=styles["Heading2"], fontSize=13, leading=18, textColor=colors.HexColor("#334155"), alignment=TA_CENTER, spaceAfter=10
+    cover_title = ParagraphStyle(
+        "CoverTitle", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=22, leading=28, textColor=colors.HexColor("#0F294A"), alignment=TA_CENTER, spaceAfter=14
+    )
+    cover_sub = ParagraphStyle(
+        "CoverSub", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=12, leading=17, textColor=colors.HexColor("#1E40AF"), alignment=TA_CENTER, spaceAfter=10
     )
     h1_style = ParagraphStyle(
-        "H1", parent=styles["Heading1"], fontSize=15, leading=20, textColor=colors.HexColor("#1B365D"), spaceBefore=14, spaceAfter=8
+        "H1", parent=styles["Heading1"], fontName="Helvetica-Bold", fontSize=14, leading=19, textColor=colors.HexColor("#1B365D"), spaceBefore=14, spaceAfter=6, keepWithNext=True
     )
     h2_style = ParagraphStyle(
-        "H2", parent=styles["Heading2"], fontSize=12, leading=16, textColor=colors.HexColor("#1E40AF"), spaceBefore=10, spaceAfter=5
+        "H2", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=11.5, leading=15, textColor=colors.HexColor("#1E40AF"), spaceBefore=10, spaceAfter=5, keepWithNext=True
     )
     body_style = ParagraphStyle(
-        "Body", parent=styles["Normal"], fontSize=10.5, leading=15.5, alignment=TA_JUSTIFY, spaceAfter=8
+        "Body", parent=styles["Normal"], fontName="Helvetica", fontSize=10.2, leading=15.0, textColor=colors.HexColor("#1E293B"), alignment=TA_JUSTIFY, spaceAfter=7
     )
     bullet_style = ParagraphStyle(
-        "Bullet", parent=styles["Normal"], fontSize=10.5, leading=15, leftIndent=18, spaceAfter=5
+        "Bullet", parent=styles["Normal"], fontName="Helvetica", fontSize=10.0, leading=14.5, textColor=colors.HexColor("#1E293B"), leftIndent=22, firstLineIndent=-10, alignment=TA_JUSTIFY, spaceAfter=5
     )
     code_style = ParagraphStyle(
-        "Code", parent=styles["Code"], fontSize=9, leading=13, backColor=colors.HexColor("#F1F5F9"), borderPadding=6, spaceAfter=8
+        "Code", parent=styles["Code"], fontName="Courier", fontSize=8.6, leading=12.5, textColor=colors.HexColor("#0F172A"), backColor=colors.HexColor("#F1F5F9"), borderPadding=8, alignment=TA_CENTER, spaceAfter=10
     )
     caption_style = ParagraphStyle(
-        "Caption", parent=styles["Normal"], fontSize=9, leading=12, alignment=TA_CENTER, textColor=colors.HexColor("#475569"), spaceAfter=10
+        "Caption", parent=styles["Normal"], fontName="Helvetica-Oblique", fontSize=9, leading=12, alignment=TA_CENTER, textColor=colors.HexColor("#475569"), spaceBefore=4, spaceAfter=10
     )
 
     story = []
 
     # --- COVER PAGE ---
-    story.append(Spacer(1, 0.6 * inch))
-    story.append(Paragraph("BAHRIA UNIVERSITY ISLAMABAD CAMPUS", subtitle_style))
-    story.append(Paragraph("DEPARTMENT OF COMPUTER SCIENCE", subtitle_style))
+    story.append(Spacer(1, 0.75 * inch))
+    story.append(Paragraph("BAHRIA UNIVERSITY ISLAMABAD CAMPUS", cover_uni))
+    story.append(Paragraph("DEPARTMENT OF COMPUTER SCIENCE", cover_uni))
+    story.append(Spacer(1, 0.45 * inch))
+    story.append(Paragraph("DIGITAL IMAGE PROCESSING (CEN 444)<br/>SEMESTER LAB PROJECT REPORT", cover_sub))
     story.append(Spacer(1, 0.35 * inch))
-    story.append(Paragraph("DIGITAL IMAGE PROCESSING (CEN 444)<br/>SEMESTER LAB PROJECT REPORT", subtitle_style))
-    story.append(Spacer(1, 0.35 * inch))
-    story.append(Paragraph("Underwater Image Enhancement Using<br/>Classical Digital Image Processing", title_style))
-    story.append(Spacer(1, 0.4 * inch))
+    story.append(Paragraph("Underwater Image Enhancement Using<br/>Classical Digital Image Processing", cover_title))
+    story.append(Spacer(1, 0.5 * inch))
 
     meta_table = _styled_table(
         [
-            ["Field", "Details"],
+            ["Project Metadata", "Details"],
             ["Student 1 (Name & Roll No.)", "Khizar Amin — 01-134232-231"],
             ["Student 2 (Name & Roll No.)", "Saif Jahangir — 01-134232-233"],
             ["Program / Section", "BS CS — 7A"],
             ["Course", "Digital Image Processing (CEN 444)"],
             ["Submitted To", "Sir Ihtasham Ullah"],
             ["Submission Date", "December 16, 2026"],
-            ["Public GitHub Repository", repo_url],
+            ["Public GitHub Repository", f"<link href='{repo_url}' color='#1E40AF'>{repo_url}</link>"],
         ],
-        col_widths=[2.2 * inch, 4.3 * inch],
+        col_widths=[2.25 * inch, 4.5 * inch],
+        align_left_cols={0, 1},
     )
     story.append(meta_table)
-    story.append(Spacer(1, 0.4 * inch))
+    story.append(Spacer(1, 0.45 * inch))
     story.append(
         Paragraph(
-            f"<b>GitHub Code Link:</b> <link href='{repo_url}' color='blue'>{repo_url}</link>",
-            ParagraphStyle("RepoBox", parent=body_style, alignment=TA_CENTER, fontSize=11, backColor=colors.HexColor("#EFF6FF"), borderPadding=10),
+            f"<b>GitHub Repository:</b> <link href='{repo_url}' color='#1E40AF'>{repo_url}</link>",
+            ParagraphStyle(
+                "RepoBox",
+                parent=body_style,
+                alignment=TA_CENTER,
+                fontSize=10.5,
+                backColor=colors.HexColor("#EFF6FF"),
+                borderColor=colors.HexColor("#BFDBFE"),
+                borderWidth=1,
+                borderPadding=10,
+            ),
         )
     )
     story.append(PageBreak())
@@ -291,12 +341,12 @@ def build_pdf(repo_url: str) -> Path:
         Paragraph(
             "Underwater photographs frequently suffer from severe visual degradation caused by wavelength-dependent light absorption and particulate scattering. "
             "Because red wavelengths attenuate rapidly within the first few meters of water, underwater scenes exhibit a strong blue or green colour cast, "
-            "low global and local contrast, reduced brightness, veiling haze, and sensor/particle noise. These degradations obscure critical details of coral reefs, "
+            "low global and local contrast, reduced brightness, veiling haze, and sensor or particle noise. These degradations obscure critical details of coral reefs, "
             "marine life, and submerged structures. This project presents a modular, Python-based classical Digital Image Processing (DIP) system for single-image "
             "underwater enhancement without requiring deep-learning model training. The implemented six-stage pipeline sequentially performs: (1) image acquisition and "
-            "aspect-ratio-preserving resizing, (2) edge-preserving noise reduction via bilateral/median filtering, (3) red-channel compensation and Gray World white balance, "
+            "aspect-ratio-preserving resizing, (2) edge-preserving noise reduction via bilateral or median filtering, (3) red-channel compensation and Gray World white balance, "
             "(4) local contrast enhancement using Contrast Limited Adaptive Histogram Equalization (CLAHE) on the CIELAB lightness channel, (5) Dark Channel Prior (DCP) "
-            "dehazing paired with gamma brightness correction, and (6) unsharp masking/Laplacian edge sharpening. An interactive Streamlit graphical user interface, a "
+            "dehazing paired with gamma brightness correction, and (6) unsharp masking or Laplacian edge sharpening. An interactive Streamlit graphical user interface, a "
             "batch evaluation CLI, and an experimental Jupyter Notebook were built to support live parameter tuning and ablation analysis. Experimental evaluation using "
             "both full-reference metrics (MSE, PSNR, SSIM) and no-reference underwater perceptual metrics (UIQM, UCIQE) demonstrates consistent improvements in colour "
             "naturalness, contrast, and structural clarity with sub-second execution times.",
@@ -349,26 +399,25 @@ def build_pdf(repo_url: str) -> Path:
     )
     story.append(
         Paragraph(
-            "<b>Out of Scope:</b> Real-time video stream processing, deep neural network training, and semantic object detection/classification (noted as future work).",
+            "<b>Out of Scope:</b> Real-time video stream processing, deep neural network training, and semantic object detection or classification (noted as future work).",
             body_style,
         )
     )
-    story.append(PageBreak())
 
     # --- SECTION 3 ---
     story.append(Paragraph("3. Literature Review & Classical DIP Background", h1_style))
     story.append(
         Paragraph(
-            "Classical underwater image enhancement methods avoid heavy training data requirements by modeling image formation and applying spatial/intensity transformations. "
+            "Classical underwater image enhancement methods avoid heavy training data requirements by modeling image formation and applying spatial or intensity transformations. "
             "Key foundational techniques incorporated in our system include:",
             body_style,
         )
     )
     for title_b, desc_b in [
-        ("Edge-Preserving Denoising (Bilateral & Median Filtering):", "Unlike Gaussian smoothing, which blurs edges indiscriminately, median filtering suppresses salt-and-pepper/particle speckle while bilateral filtering weights spatial proximity and intensity similarity to preserve object boundaries."),
-        ("Gray World White Balance & Red-Channel Compensation:", "The Gray World hypothesis assumes the average reflectance of a scene is achromatic. Because underwater red channels are severely attenuated, direct scaling can amplify noise; compensating the red channel using the better-preserved green channel prior to Gray World balancing yields natural skin/coral tones."),
+        ("Edge-Preserving Denoising (Bilateral & Median Filtering):", "Unlike Gaussian smoothing, which blurs edges indiscriminately, median filtering suppresses particle speckle while bilateral filtering weights spatial proximity and intensity similarity to preserve object boundaries."),
+        ("Gray World White Balance & Red-Channel Compensation:", "The Gray World hypothesis assumes the average reflectance of a scene is achromatic. Because underwater red channels are severely attenuated, direct scaling can amplify noise; compensating the red channel using the better-preserved green channel prior to Gray World balancing yields natural coral and sand tones."),
         ("CIELAB CLAHE:", "Applying global Histogram Equalization (HE) in RGB space distorts hue and washes out bright regions. Converting to CIELAB and applying Contrast Limited Adaptive Histogram Equalization (CLAHE) exclusively to the luminance (L) channel improves local contrast while bounding noise amplification via the clip limit."),
-        ("Dark Channel Prior (DCP) Dehazing:", "He et al. observed that in non-sky patches of haze-free outdoor/underwater images, at least one colour channel has very low intensity. Estimating atmospheric light and transmission from this dark channel allows recovery of haze-free scene radiance."),
+        ("Dark Channel Prior (DCP) Dehazing:", "He et al. observed that in non-sky patches of haze-free images, at least one colour channel has very low intensity. Estimating atmospheric light and transmission from this dark channel allows recovery of haze-free scene radiance."),
         ("Unsharp Masking:", "Subtracting a Gaussian-blurred version of an image isolates high-frequency edge detail, which is added back in a controlled proportion to restore sharpness lost during denoising and scattering."),
     ]:
         story.append(Paragraph(f"• <b>{title_b}</b> {desc_b}", bullet_style))
@@ -390,10 +439,11 @@ def build_pdf(repo_url: str) -> Path:
             ["Engineering Trade-offs", "Quantifies trade-offs between noise suppression vs. detail blur, CLAHE clip limit vs. noise amplification, and image resolution vs. processing latency."],
             ["Synthesis & Tools", "Unifies Python 3.12, OpenCV, NumPy, SciPy, scikit-image, Matplotlib, Streamlit, and Jupyter into a modular, reproducible software package."],
         ],
-        col_widths=[1.8 * inch, 4.7 * inch],
+        col_widths=[1.85 * inch, 4.9 * inch],
+        align_left_cols={0, 1},
     )
     story.append(ccp_table)
-    story.append(Spacer(1, 0.15 * inch))
+    story.append(Spacer(1, 0.12 * inch))
 
     # --- SECTION 5 ---
     story.append(Paragraph("5. System Architecture & 6-Stage Processing Pipeline", h1_style))
@@ -406,7 +456,7 @@ def build_pdf(repo_url: str) -> Path:
     )
     story.append(
         Paragraph(
-            "Input Image → [1] Acquisition & Resize → [2] Noise Reduction → [3] Colour Correction → [4] LAB CLAHE → [5] DCP Dehazing & Gamma → [6] Sharpening → Evaluation",
+            "Input → [1] Acquisition & Resize → [2] Noise Reduction → [3] Colour Correction → [4] LAB CLAHE → [5] DCP & Gamma → [6] Sharpening → Evaluation",
             code_style,
         )
     )
@@ -422,14 +472,12 @@ def build_pdf(repo_url: str) -> Path:
     ]:
         story.append(Paragraph(f"• <b>{st_title}</b> {st_desc}", bullet_style))
 
-    story.append(PageBreak())
-
     # --- SECTION 6 ---
     story.append(Paragraph("6. Implementation Details & Interactive GUI", h1_style))
     story.append(
         Paragraph(
             "To support both interactive viva demonstrations and reproducible batch experiments, the codebase is organized into a clean Python package "
-            "(<b>src/dip_underwater/</b>) with three entry points:",
+            "(<b>src/dip_underwater/</b>) with dedicated entry points for GUI, CLI, and Notebook workflows:",
             body_style,
         )
     )
@@ -445,10 +493,11 @@ def build_pdf(repo_url: str) -> Path:
             ["notebooks/Underwater_DIP_Experiments.ipynb", "Interactive Jupyter notebook for parameter sensitivity & ablation tables."],
             ["tests/test_pipeline.py", "Automated unit tests verifying all presets, output dtypes/shapes, and metric functions."],
         ],
-        col_widths=[2.4 * inch, 4.1 * inch],
+        col_widths=[2.45 * inch, 4.3 * inch],
+        align_left_cols={0, 1},
     )
     story.append(arch_table)
-    story.append(Spacer(1, 0.15 * inch))
+    story.append(Spacer(1, 0.12 * inch))
     story.append(
         Paragraph(
             "The Streamlit GUI (<b>app.py</b>) organizes outputs into four tabs: <i>Before & After + Metrics</i>, <i>Stage-by-Stage Pipeline</i>, "
@@ -471,36 +520,44 @@ def build_pdf(repo_url: str) -> Path:
     for m_name, m_desc in [
         ("MSE & PSNR (Full-Reference):", "Mean Squared Error measures pixel-wise squared difference against a reference image; Peak Signal-to-Noise Ratio (dB) expresses logarithmic signal fidelity (higher PSNR indicates closer restoration)."),
         ("SSIM (Full-Reference):", "Structural Similarity Index evaluates luminance, contrast, and structural correlation in [-1, 1] (closer to 1.0 is better)."),
-        ("UCIQE (No-Reference):", "Underwater Colour Image Quality Evaluation (Yang & Sowmya, 2015) combines chroma standard deviation, luminance contrast, and average saturation in CIELab: UCIQE = 0.4680*sigma_c + 0.2745*con_l + 0.2576*mu_s."),
-        ("UIQM (No-Reference):", "Underwater Image Quality Measure (Panetta et al., 2016) linearly combines colourfulness (UICM), sharpness (UISM), and contrast (UIConM): UIQM = 0.0282*UICM + 0.2953*UISM + 3.5753*UIConM."),
+        ("UCIQE (No-Reference):", "Underwater Colour Image Quality Evaluation (Yang & Sowmya, 2015) combines chroma standard deviation, luminance contrast, and average saturation in CIELab: UCIQE = 0.4680·σ_c + 0.2745·con_l + 0.2576·μ_s."),
+        ("UIQM (No-Reference):", "Underwater Image Quality Measure (Panetta et al., 2016) linearly combines colourfulness (UICM), sharpness (UISM), and contrast (UIConM): UIQM = 0.0282·UICM + 0.2953·UISM + 3.5753·UIConM."),
         ("Execution Time (ms):", "Measured per-stage and end-to-end using time.perf_counter() to verify practical responsiveness."),
     ]:
         story.append(Paragraph(f"• <b>{m_name}</b> {m_desc}", bullet_style))
-
-    story.append(PageBreak())
 
     # --- SECTION 8 ---
     story.append(Paragraph("8. Results, Visual Comparisons & Ablation Study", h1_style))
     story.append(Paragraph("8.1 Quantitative Evaluation Across Degradation Scenarios", h2_style))
 
-    eval_table_data = [["Image", "Time (ms)", "UIQM (Orig→Enh)", "UCIQE (Orig→Enh)", "PSNR dB (Orig→Enh)", "SSIM (Orig→Enh)"]]
+    eval_table_data = [["Image", "Time (ms)", "UIQM (Orig → Enh)", "UCIQE (Orig → Enh)", "PSNR dB (Orig → Enh)", "SSIM (Orig → Enh)"]]
     for row in data["eval_rows"]:
         eval_table_data.append(
-            [row["Image"], row["Time (ms)"], row["UIQM (Orig -> Enh)"], row["UCIQE (Orig -> Enh)"], row["PSNR dB (Orig -> Enh)"], row["SSIM (Orig -> Enh)"]]
+            [row["Image"], row["Time (ms)"], row["UIQM"], row["UCIQE"], row["PSNR"], row["SSIM"]]
         )
-    story.append(_styled_table(eval_table_data, col_widths=[1.45 * inch, 0.7 * inch, 1.1 * inch, 1.15 * inch, 1.15 * inch, 1.05 * inch]))
-    story.append(Spacer(1, 0.15 * inch))
+    story.append(
+        _styled_table(
+            eval_table_data,
+            col_widths=[1.55 * inch, 0.72 * inch, 1.12 * inch, 1.12 * inch, 1.14 * inch, 1.10 * inch],
+            align_left_cols={0},
+        )
+    )
+    story.append(Spacer(1, 0.14 * inch))
 
     story.append(Paragraph("8.2 Per-Stage Execution Time Breakdown", h2_style))
     t_table_data = [["Pipeline Stage", "Execution Time (ms)"]] + [[r["Stage"], r["Execution Time (ms)"]] for r in data["timing_rows"]]
-    story.append(_styled_table(t_table_data, col_widths=[3.5 * inch, 2.0 * inch]))
-    story.append(Spacer(1, 0.15 * inch))
+    story.append(_styled_table(t_table_data, col_widths=[4.25 * inch, 2.5 * inch], align_left_cols={0}))
+    story.append(Spacer(1, 0.14 * inch))
 
-    story.append(Paragraph("8.3 Visual Stage-by-Stage Progression", h2_style))
-    story.append(RLImage(str(FIG_DIR / "stage_progression.png"), width=6.4 * inch, height=3.3 * inch))
-    story.append(Paragraph("Figure 1: Intermediate outputs across all 6 stages for sample_blue_cast.png.", caption_style))
-
-    story.append(PageBreak())
+    story.append(
+        KeepTogether(
+            [
+                Paragraph("8.3 Visual Stage-by-Stage Progression", h2_style),
+                RLImage(str(FIG_DIR / "stage_progression.png"), width=6.55 * inch, height=3.3 * inch),
+                Paragraph("Figure 1: Intermediate outputs across all 6 stages for sample_blue_cast.png.", caption_style),
+            ]
+        )
+    )
 
     story.append(Paragraph("8.4 Before & After Comparisons", h2_style))
     for s_stem, cap in [
@@ -508,30 +565,44 @@ def build_pdf(repo_url: str) -> Path:
         ("sample_green_murky", "Figure 3: Green/murky underwater scene — Original (left) vs. Enhanced (right)."),
         ("sample_low_light_hazy", "Figure 4: Low-light hazy underwater scene — Original (left) vs. Enhanced (right)."),
     ]:
-        story.append(RLImage(str(FIG_DIR / f"compare_{s_stem}.png"), width=6.2 * inch, height=2.35 * inch))
-        story.append(Paragraph(cap, caption_style))
+        story.append(
+            KeepTogether(
+                [
+                    RLImage(str(FIG_DIR / f"compare_{s_stem}.png"), width=6.45 * inch, height=2.35 * inch),
+                    Paragraph(cap, caption_style),
+                ]
+            )
+        )
 
-    story.append(PageBreak())
-
-    story.append(Paragraph("8.5 Histogram Analysis (RGB & Luminance)", h2_style))
-    story.append(RLImage(str(FIG_DIR / "histogram_comparison.png"), width=6.3 * inch, height=3.7 * inch))
-    story.append(Paragraph("Figure 5: RGB channel balancing and LAB Luminance (L) histogram expansion after enhancement.", caption_style))
+    story.append(
+        KeepTogether(
+            [
+                Paragraph("8.5 Histogram Analysis (RGB & Luminance)", h2_style),
+                RLImage(str(FIG_DIR / "histogram_comparison.png"), width=6.45 * inch, height=3.75 * inch),
+                Paragraph("Figure 5: RGB channel balancing and LAB Luminance (L) histogram expansion after enhancement.", caption_style),
+            ]
+        )
+    )
 
     story.append(Paragraph("8.6 Ablation Study & CCP Engineering Trade-Offs", h2_style))
     abl_table_data = [["Variant", "UIQM", "UCIQE", "PSNR (dB)", "SSIM", "Time (ms)"]]
     for r in data["ablation_rows"]:
         abl_table_data.append([r["Variant"], str(r["UIQM"]), str(r["UCIQE"]), str(r["PSNR (dB)"]), str(r["SSIM"]), str(r["Time (ms)"])])
-    story.append(_styled_table(abl_table_data, col_widths=[1.5 * inch, 0.9 * inch, 0.9 * inch, 1.0 * inch, 0.9 * inch, 0.9 * inch]))
-    story.append(Spacer(1, 0.1 * inch))
-    story.append(RLImage(str(FIG_DIR / "ablation_chart.png"), width=5.6 * inch, height=2.5 * inch))
-    story.append(Paragraph("Figure 6: Ablation comparison showing the combined 6-stage pipeline outperforms isolated stages.", caption_style))
-
-    story.append(PageBreak())
+    story.append(
+        KeepTogether(
+            [
+                _styled_table(abl_table_data, col_widths=[1.75 * inch, 1.0 * inch, 1.0 * inch, 1.0 * inch, 1.0 * inch, 1.0 * inch], align_left_cols={0}),
+                Spacer(1, 0.12 * inch),
+                RLImage(str(FIG_DIR / "ablation_chart.png"), width=5.8 * inch, height=2.45 * inch),
+                Paragraph("Figure 6: Ablation comparison showing the combined 6-stage pipeline outperforms isolated stages.", caption_style),
+            ]
+        )
+    )
 
     story.append(Paragraph("8.7 Parameter Sensitivity (Denoising vs. CLAHE Clip Limit)", h2_style))
     story.append(
         Paragraph(
-            "To demonstrate the engineering trade-offs required by the CCP rubric, Table 5 varies the denoising filter and CLAHE clip limit on "
+            "To demonstrate the engineering trade-offs required by the CCP rubric, the table below varies the denoising filter and CLAHE clip limit on "
             "<b>sample_blue_cast.png</b>. Higher CLAHE clip limits increase local contrast (higher UCIQE) but can amplify residual noise and reduce "
             "PSNR if denoising is disabled. Bilateral filtering with a moderate clip limit (2.0) achieves the best balance between clarity and fidelity.",
             body_style,
@@ -540,8 +611,10 @@ def build_pdf(repo_url: str) -> Path:
     tr_data = [["Denoise Filter", "CLAHE Clip", "UIQM", "UCIQE", "PSNR (dB)", "Time (ms)"]]
     for r in data["tradeoff_rows"]:
         tr_data.append([r["Denoise"], r["CLAHE Clip"], r["UIQM"], r["UCIQE"], r["PSNR (dB)"], r["Time (ms)"]])
-    story.append(_styled_table(tr_data, col_widths=[1.2 * inch, 1.0 * inch, 1.0 * inch, 1.0 * inch, 1.0 * inch, 1.0 * inch]))
-    story.append(Spacer(1, 0.2 * inch))
+    story.append(
+        _styled_table(tr_data, col_widths=[1.35 * inch, 1.08 * inch, 1.08 * inch, 1.08 * inch, 1.08 * inch, 1.08 * inch], align_left_cols={0})
+    )
+    story.append(Spacer(1, 0.15 * inch))
 
     # --- SECTION 9 ---
     story.append(Paragraph("9. Conclusion, Limitations & Future Work", h1_style))
@@ -558,7 +631,7 @@ def build_pdf(repo_url: str) -> Path:
     for lim in [
         "<b>Fixed Heuristic Parameters:</b> Extreme turbidity or artificial lighting may require per-scene tuning; adaptive parameter estimation from image statistics is a natural extension.",
         "<b>Classical DCP Assumptions:</b> Standard Dark Channel Prior can occasionally darken bright sand regions; Underwater DCP (UDCP) variants can further refine transmission maps.",
-        "<b>Real-Time Video & Learning Hybrid:</b> Future work may accelerate the pipeline via GPU/OpenCV CUDA for underwater ROV video streams or fuse classical priors with lightweight neural networks.",
+        "<b>Real-Time Video & Learning Hybrid:</b> Future work may accelerate the pipeline via GPU or OpenCV CUDA for underwater ROV video streams or fuse classical priors with lightweight neural networks.",
     ]:
         story.append(Paragraph(f"• {lim}", bullet_style))
 
@@ -578,11 +651,11 @@ def build_pdf(repo_url: str) -> Path:
         leftMargin=0.75 * inch,
         rightMargin=0.75 * inch,
         topMargin=0.75 * inch,
-        bottomMargin=0.75 * inch,
+        bottomMargin=0.78 * inch,
         title="Underwater Image Enhancement Using DIP (CEN 444)",
         author="Khizar Amin & Saif Jahangir",
     )
-    doc.build(story, onFirstPage=_add_page_number, onLaterPages=_add_page_number)
+    doc.build(story, onFirstPage=_draw_cover_frame, onLaterPages=_draw_content_frame)
     return pdf_path
 
 
@@ -591,7 +664,7 @@ def main() -> None:
     parser.add_argument(
         "--repo-url",
         type=str,
-        default="https://github.com/khizaramin/underwater-image-enhancement-dip",
+        default="https://github.com/khizaramin2005-collab/Image-enhancement-DIp-",
         help="Public GitHub repository URL to embed in the report.",
     )
     args = parser.parse_args()
