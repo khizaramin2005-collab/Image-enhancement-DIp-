@@ -1,0 +1,18 @@
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+.ipynb_checkpoints/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+
+# Generated outputs (keep structure, ignore large regenerated artifacts if needed)
+outputs/
+*.log
