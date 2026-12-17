@@ -297,9 +297,9 @@ def build_pdf(repo_url: str) -> Path:
     story.append(Paragraph("BAHRIA UNIVERSITY ISLAMABAD CAMPUS", cover_uni))
     story.append(Paragraph("DEPARTMENT OF COMPUTER SCIENCE", cover_uni))
     story.append(Spacer(1, 0.45 * inch))
-    story.append(Paragraph("DIGITAL IMAGE PROCESSING (CEN 444)<br/>SEMESTER LAB PROJECT REPORT", cover_sub))
+    story.append(Paragraph("DIGITAL IMAGE PROCESSING & ADVANCED DATABASE SYSTEMS<br/>SEMESTER LAB PROJECT REPORT", cover_sub))
     story.append(Spacer(1, 0.35 * inch))
-    story.append(Paragraph("Underwater Image Enhancement Using<br/>Classical Digital Image Processing", cover_title))
+    story.append(Paragraph("Underwater Image Enhancement &amp; Experiment<br/>Analytics System (DIP + Database)", cover_title))
     story.append(Spacer(1, 0.5 * inch))
 
     meta_table = _styled_table(
@@ -308,9 +308,9 @@ def build_pdf(repo_url: str) -> Path:
             ["Student 1 (Name & Roll No.)", "Khizar Amin — 01-134232-231"],
             ["Student 2 (Name & Roll No.)", "Saif Jahangir — 01-134232-233"],
             ["Program / Section", "BS CS — 7A"],
-            ["Course", "Digital Image Processing (CEN 444)"],
-            ["Submitted To", "Sir Ihtasham Ullah"],
-            ["Submission Date", "December 16, 2026"],
+            ["Courses", "Digital Image Processing (CEN 444) & Advanced Database Systems"],
+            ["Submitted To", "Sir Ihtasham Ullah (DIP Lab) / Advanced Database Instructor"],
+            ["Submission Date", "December 17, 2026"],
             ["Public GitHub Repository", f"<link href='{repo_url}' color='#1E40AF'>{repo_url}</link>"],
         ],
         col_widths=[2.25 * inch, 4.5 * inch],
@@ -341,15 +341,14 @@ def build_pdf(repo_url: str) -> Path:
         Paragraph(
             "Underwater photographs frequently suffer from severe visual degradation caused by wavelength-dependent light absorption and particulate scattering. "
             "Because red wavelengths attenuate rapidly within the first few meters of water, underwater scenes exhibit a strong blue or green colour cast, "
-            "low global and local contrast, reduced brightness, veiling haze, and sensor or particle noise. These degradations obscure critical details of coral reefs, "
-            "marine life, and submerged structures. This project presents a modular, Python-based classical Digital Image Processing (DIP) system for single-image "
-            "underwater enhancement without requiring deep-learning model training. The implemented six-stage pipeline sequentially performs: (1) image acquisition and "
-            "aspect-ratio-preserving resizing, (2) edge-preserving noise reduction via bilateral or median filtering, (3) red-channel compensation and Gray World white balance, "
-            "(4) local contrast enhancement using Contrast Limited Adaptive Histogram Equalization (CLAHE) on the CIELAB lightness channel, (5) Dark Channel Prior (DCP) "
-            "dehazing paired with gamma brightness correction, and (6) unsharp masking or Laplacian edge sharpening. An interactive Streamlit graphical user interface, a "
-            "batch evaluation CLI, and an experimental Jupyter Notebook were built to support live parameter tuning and ablation analysis. Experimental evaluation using "
-            "both full-reference metrics (MSE, PSNR, SSIM) and no-reference underwater perceptual metrics (UIQM, UCIQE) demonstrates consistent improvements in colour "
-            "naturalness, contrast, and structural clarity with sub-second execution times.",
+            "low global and local contrast, reduced brightness, veiling haze, and sensor or particle noise. This unified semester project integrates "
+            "<b>Digital Image Processing (DIP)</b> and <b>Advanced Database Systems (ADB)</b> into a single end-to-end application. On the DIP side, a modular "
+            "six-stage classical pipeline sequentially performs: (1) image acquisition and aspect-ratio-preserving resizing, (2) edge-preserving noise reduction "
+            "via bilateral or median filtering, (3) red-channel compensation and Gray World white balance, (4) CIELAB CLAHE contrast enhancement, (5) Dark Channel "
+            "Prior (DCP) dehazing with gamma correction, and (6) unsharp masking/Laplacian sharpening. On the Advanced Database side, an embedded SQLite relational "
+            "engine persists all experiments using a normalized 3NF schema, ACID transactions, an automatic audit trigger (trg_log_enhancement_run), an analytical "
+            "SQL view (vw_preset_summary), a composite index, and window-function ranking (RANK()). Experimental evaluation using MSE, PSNR, SSIM, UIQM, and UCIQE "
+            "demonstrates consistent visual and quantitative gains alongside structured experiment tracking.",
             body_style,
         )
     )
@@ -385,7 +384,9 @@ def build_pdf(repo_url: str) -> Path:
         "Improve local contrast and brightness using CIELAB CLAHE without distorting chromaticity or over-amplifying noise.",
         "Reduce scattering haze using Dark Channel Prior (DCP) transmission estimation and restore crisp edges via unsharp masking.",
         "Evaluate enhancement objectively (MSE, PSNR, SSIM, UIQM, UCIQE, execution time) and subjectively (side-by-side & histograms).",
-        "Deliver an interactive Streamlit GUI for one-click enhancement, live parameter tuning, and ablation demonstration.",
+        "Persist enhancement runs, parameters, and quality metrics in a normalized 3NF SQLite database using ACID transactions.",
+        "Implement database triggers, analytical views, composite indexing, and SQL window functions for experiment ranking.",
+        "Deliver an interactive Streamlit GUI for one-click enhancement, live parameter tuning, ablation, and database analytics.",
     ]:
         story.append(Paragraph(f"• {obj}", bullet_style))
 
@@ -508,18 +509,33 @@ def build_pdf(repo_url: str) -> Path:
             body_style,
         )
     )
-    story.append(Paragraph("6.1 Experiment Database & Analytics Layer (SQLite)", h2_style))
+    story.append(Paragraph("6.1 Advanced Database Design & Analytics (SQLite)", h2_style))
     story.append(
         Paragraph(
-            "To persist experiment results across sessions and support structured analytics, the project integrates an embedded SQLite database "
-            "(<b>data/dip_experiments.db</b>) defined in <b>src/dip_underwater/schema.sql</b> with three core database features:",
+            "Without persistent storage, interactive parameter tuning in a GUI loses all experiment history when the session closes. To satisfy Advanced Database "
+            "requirements while keeping deployment zero-configuration, <b>src/dip_underwater/schema.sql</b> and <b>src/dip_underwater/db.py</b> implement a relational "
+            "experiment-tracking layer in SQLite (<b>data/dip_experiments.db</b>) with the following normalized 3NF tables:",
             body_style,
         )
     )
+    db_schema_table = _styled_table(
+        [
+            ["Table Name", "Primary / Foreign Keys", "Purpose"],
+            ["images", "PK: image_id (UNIQUE file_name)", "Stores image metadata, water_type tag, dimensions, and has_reference flag."],
+            ["presets", "PK: preset_id (UNIQUE name)", "Stores named enhancement presets (Balanced Default, Deep Blue Cast, etc.)."],
+            ["enhancement_runs", "PK: run_id | FK: image_id, preset_id", "Records JSON parameters, execution_time_ms, and timestamp per run."],
+            ["quality_metrics", "PK: metric_id | FK: run_id (UNIQUE)", "Stores UIQM, UCIQE (original & enhanced), MSE, PSNR, and SSIM."],
+            ["audit_logs", "PK: log_id", "Automatically populated by trigger whenever a new run is inserted."],
+        ],
+        col_widths=[1.45 * inch, 2.05 * inch, 3.25 * inch],
+        align_left_cols={0, 1, 2},
+    )
+    story.append(db_schema_table)
+    story.append(Spacer(1, 0.1 * inch))
     for db_b_title, db_b_desc in [
-        ("Normalized 3NF Schema & ACID Transactions:", "Four related tables (images, presets, enhancement_runs, quality_metrics) enforce referential integrity via Foreign Keys. Saving a run wraps image metadata, run parameters (JSON), and metrics in a single atomic transaction (commit/rollback)."),
-        ("Automatic Audit Trigger (trg_log_enhancement_run):", "An AFTER INSERT trigger on enhancement_runs automatically records every new experiment in audit_logs without extra application code."),
-        ("SQL View, Window Function & Index:", "The vw_preset_summary view aggregates average UIQM/UCIQE gain, PSNR, and latency per preset; RANK() OVER (PARTITION BY water_type ORDER BY uiqm_enh DESC) ranks top configurations per water condition; and idx_runs_image_created accelerates run-history lookups."),
+        ("ACID Transactions (Atomicity & Consistency):", "save_enhancement_run() wraps the upsert into images, insert into enhancement_runs, and insert into quality_metrics inside a single transaction (commit on success, rollback on any error) with PRAGMA foreign_keys = ON."),
+        ("Automatic Audit Trigger (trg_log_enhancement_run):", "An AFTER INSERT trigger on enhancement_runs automatically inserts a descriptive audit entry into audit_logs, eliminating manual logging in application code."),
+        ("SQL View, Window Function & Composite Index:", "vw_preset_summary aggregates total runs, average UIQM/UCIQE gain, PSNR, and latency per preset. RANK() OVER (PARTITION BY i.water_type ORDER BY m.uiqm_enh DESC) ranks top configurations per water condition, while idx_runs_image_created accelerates per-image history queries (verified via EXPLAIN QUERY PLAN)."),
     ]:
         story.append(Paragraph(f"• <b>{db_b_title}</b> {db_b_desc}", bullet_style))
 
@@ -636,10 +652,11 @@ def build_pdf(repo_url: str) -> Path:
     story.append(Paragraph("9. Conclusion, Limitations & Future Work", h1_style))
     story.append(
         Paragraph(
-            "This project successfully designed and implemented a modular, classical Digital Image Processing pipeline for underwater image enhancement in "
-            "Python. By combining bilateral/median denoising, red-channel compensation, Gray World white balance, CIELAB CLAHE, Dark Channel Prior dehazing, "
-            "and unsharp masking, the system consistently improves both no-reference perceptual metrics (UIQM, UCIQE) and full-reference fidelity (PSNR, MSE) "
-            "within ~300–480 ms per image. The Streamlit interface and Jupyter ablation notebook enable transparent parameter tuning and live demonstration.",
+            "This project successfully designed and implemented an integrated <b>Digital Image Processing &amp; Advanced Database</b> system for underwater image "
+            "enhancement in Python. On the DIP side, combining bilateral/median denoising, red-channel compensation, Gray World white balance, CIELAB CLAHE, Dark "
+            "Channel Prior dehazing, and unsharp masking consistently improves both no-reference perceptual metrics (UIQM, UCIQE) and full-reference fidelity (PSNR, MSE) "
+            "within ~165–425 ms per image. On the Advanced Database side, the SQLite 3NF schema, ACID transactions, automatic audit trigger, summary view, index, and "
+            "window-function ranking provide reliable experiment persistence and analytical querying directly inside the Streamlit GUI.",
             body_style,
         )
     )
