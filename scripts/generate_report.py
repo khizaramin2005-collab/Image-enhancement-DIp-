@@ -60,15 +60,15 @@ def _generate_figures() -> dict[str, object]:
             {
                 "Image": spath.name,
                 "Time (ms)": f"{res.total_time_ms:.1f}",
-                "UIQM": f"{met['Original UIQM']:.2f} → {met['Enhanced UIQM']:.2f}",
-                "UCIQE": f"{met['Original UCIQE']:.2f} → {met['Enhanced UCIQE']:.2f}",
+                "UIQM": f"{met['Original UIQM']:.2f} -> {met['Enhanced UIQM']:.2f}",
+                "UCIQE": f"{met['Original UCIQE']:.2f} -> {met['Enhanced UCIQE']:.2f}",
                 "PSNR": (
-                    f"{met['Original PSNR (dB)']:.2f} → {met['Enhanced PSNR (dB)']:.2f}"
+                    f"{met['Original PSNR (dB)']:.2f} -> {met['Enhanced PSNR (dB)']:.2f}"
                     if met["Enhanced PSNR (dB)"] is not None
                     else "N/A"
                 ),
                 "SSIM": (
-                    f"{met['Original SSIM']:.3f} → {met['Enhanced SSIM']:.3f}"
+                    f"{met['Original SSIM']:.3f} -> {met['Enhanced SSIM']:.3f}"
                     if met["Enhanced SSIM"] is not None
                     else "N/A"
                 ),
@@ -434,7 +434,7 @@ def build_pdf(repo_url: str) -> Path:
     ccp_table = _styled_table(
         [
             ["CCP Attribute", "How Addressed in This Project"],
-            ["Depth of Knowledge", "Combines colour-space transforms (BGR↔LAB), non-linear spatial filtering, channel compensation, adaptive histogram equalization, DCP dehazing, and frequency sharpening."],
+            ["Depth of Knowledge", "Combines colour-space transforms (BGR <-> LAB), non-linear spatial filtering, channel compensation, adaptive histogram equalization, DCP dehazing, and frequency sharpening."],
             ["Problem Complexity & Data", "Tested across diverse degradation profiles (deep blue cast, green/murky water, low-light hazy scenes) using both paired and no-reference benchmarks."],
             ["Engineering Trade-offs", "Quantifies trade-offs between noise suppression vs. detail blur, CLAHE clip limit vs. noise amplification, and image resolution vs. processing latency."],
             ["Synthesis & Tools", "Unifies Python 3.12, OpenCV, NumPy, SciPy, scikit-image, Matplotlib, Streamlit, and Jupyter into a modular, reproducible software package."],
@@ -488,10 +488,12 @@ def build_pdf(repo_url: str) -> Path:
             ["src/dip_underwater/pipeline.py", "6-stage DIP pipeline functions, PipelineResult container, and per-stage millisecond timing."],
             ["src/dip_underwater/metrics.py", "Full-reference (MSE, PSNR, SSIM) and no-reference (UIQM, UCIQE) quality metrics."],
             ["src/dip_underwater/visualization.py", "Matplotlib RGB/Luminance histogram comparison and side-by-side figure export."],
-            ["app.py", "Streamlit GUI with live sliders, presets, 1-click PNG download, stage grid, histograms & ablation tab."],
+            ["src/dip_underwater/schema.sql", "Normalized 3NF SQLite schema, index, vw_preset_summary view, and audit trigger."],
+            ["src/dip_underwater/db.py", "ACID transaction manager, run history, ranking queries, and audit log helpers."],
+            ["app.py", "Streamlit GUI with live sliders, presets, 1-click PNG download, stage grid, histograms, ablation & DB tabs."],
             ["evaluate_batch.py", "CLI batch processor generating enhanced outputs, comparison figures & evaluation_results.csv."],
             ["notebooks/Underwater_DIP_Experiments.ipynb", "Interactive Jupyter notebook for parameter sensitivity & ablation tables."],
-            ["tests/test_pipeline.py", "Automated unit tests verifying all presets, output dtypes/shapes, and metric functions."],
+            ["tests/test_pipeline.py & tests/test_db.py", "Automated unit tests verifying pipeline presets, metrics, ACID transactions, triggers & views."],
         ],
         col_widths=[2.45 * inch, 4.3 * inch],
         align_left_cols={0, 1},
@@ -500,12 +502,26 @@ def build_pdf(repo_url: str) -> Path:
     story.append(Spacer(1, 0.12 * inch))
     story.append(
         Paragraph(
-            "The Streamlit GUI (<b>app.py</b>) organizes outputs into four tabs: <i>Before & After + Metrics</i>, <i>Stage-by-Stage Pipeline</i>, "
-            "<i>Histograms</i>, and <i>Ablation Comparison</i>. Users can switch presets or fine-tune any parameter slider in the sidebar and observe real-time "
-            "updates to both the visual output and quantitative metrics.",
+            "The Streamlit GUI (<b>app.py</b>) organizes outputs into five tabs: <i>Before & After + Metrics</i>, <i>Stage-by-Stage Pipeline</i>, "
+            "<i>Histograms</i>, <i>Ablation Comparison</i>, and <i>Database & History</i>. Users can switch presets or fine-tune any parameter slider "
+            "in the sidebar and observe real-time updates to both the visual output and quantitative metrics.",
             body_style,
         )
     )
+    story.append(Paragraph("6.1 Experiment Database & Analytics Layer (SQLite)", h2_style))
+    story.append(
+        Paragraph(
+            "To persist experiment results across sessions and support structured analytics, the project integrates an embedded SQLite database "
+            "(<b>data/dip_experiments.db</b>) defined in <b>src/dip_underwater/schema.sql</b> with three core database features:",
+            body_style,
+        )
+    )
+    for db_b_title, db_b_desc in [
+        ("Normalized 3NF Schema & ACID Transactions:", "Four related tables (images, presets, enhancement_runs, quality_metrics) enforce referential integrity via Foreign Keys. Saving a run wraps image metadata, run parameters (JSON), and metrics in a single atomic transaction (commit/rollback)."),
+        ("Automatic Audit Trigger (trg_log_enhancement_run):", "An AFTER INSERT trigger on enhancement_runs automatically records every new experiment in audit_logs without extra application code."),
+        ("SQL View, Window Function & Index:", "The vw_preset_summary view aggregates average UIQM/UCIQE gain, PSNR, and latency per preset; RANK() OVER (PARTITION BY water_type ORDER BY uiqm_enh DESC) ranks top configurations per water condition; and idx_runs_image_created accelerates run-history lookups."),
+    ]:
+        story.append(Paragraph(f"• <b>{db_b_title}</b> {db_b_desc}", bullet_style))
 
     # --- SECTION 7 ---
     story.append(Paragraph("7. Experimental Setup, Dataset & Evaluation Metrics", h1_style))
@@ -520,8 +536,8 @@ def build_pdf(repo_url: str) -> Path:
     for m_name, m_desc in [
         ("MSE & PSNR (Full-Reference):", "Mean Squared Error measures pixel-wise squared difference against a reference image; Peak Signal-to-Noise Ratio (dB) expresses logarithmic signal fidelity (higher PSNR indicates closer restoration)."),
         ("SSIM (Full-Reference):", "Structural Similarity Index evaluates luminance, contrast, and structural correlation in [-1, 1] (closer to 1.0 is better)."),
-        ("UCIQE (No-Reference):", "Underwater Colour Image Quality Evaluation (Yang & Sowmya, 2015) combines chroma standard deviation, luminance contrast, and average saturation in CIELab: UCIQE = 0.4680·σ_c + 0.2745·con_l + 0.2576·μ_s."),
-        ("UIQM (No-Reference):", "Underwater Image Quality Measure (Panetta et al., 2016) linearly combines colourfulness (UICM), sharpness (UISM), and contrast (UIConM): UIQM = 0.0282·UICM + 0.2953·UISM + 3.5753·UIConM."),
+        ("UCIQE (No-Reference):", "Underwater Colour Image Quality Evaluation (Yang & Sowmya, 2015) combines chroma standard deviation, luminance contrast, and average saturation in CIELab: UCIQE = 0.4680 * sigma_c + 0.2745 * con_l + 0.2576 * mu_s."),
+        ("UIQM (No-Reference):", "Underwater Image Quality Measure (Panetta et al., 2016) linearly combines colourfulness (UICM), sharpness (UISM), and contrast (UIConM): UIQM = 0.0282 * UICM + 0.2953 * UISM + 3.5753 * UIConM."),
         ("Execution Time (ms):", "Measured per-stage and end-to-end using time.perf_counter() to verify practical responsiveness."),
     ]:
         story.append(Paragraph(f"• <b>{m_name}</b> {m_desc}", bullet_style))
@@ -530,7 +546,7 @@ def build_pdf(repo_url: str) -> Path:
     story.append(Paragraph("8. Results, Visual Comparisons & Ablation Study", h1_style))
     story.append(Paragraph("8.1 Quantitative Evaluation Across Degradation Scenarios", h2_style))
 
-    eval_table_data = [["Image", "Time (ms)", "UIQM (Orig → Enh)", "UCIQE (Orig → Enh)", "PSNR dB (Orig → Enh)", "SSIM (Orig → Enh)"]]
+    eval_table_data = [["Image", "Time (ms)", "UIQM (Orig -> Enh)", "UCIQE (Orig -> Enh)", "PSNR dB (Orig -> Enh)", "SSIM (Orig -> Enh)"]]
     for row in data["eval_rows"]:
         eval_table_data.append(
             [row["Image"], row["Time (ms)"], row["UIQM"], row["UCIQE"], row["PSNR"], row["SSIM"]]
@@ -538,7 +554,7 @@ def build_pdf(repo_url: str) -> Path:
     story.append(
         _styled_table(
             eval_table_data,
-            col_widths=[1.55 * inch, 0.72 * inch, 1.12 * inch, 1.12 * inch, 1.14 * inch, 1.10 * inch],
+            col_widths=[1.75 * inch, 0.68 * inch, 1.08 * inch, 1.08 * inch, 1.10 * inch, 1.06 * inch],
             align_left_cols={0},
         )
     )
@@ -559,20 +575,20 @@ def build_pdf(repo_url: str) -> Path:
         )
     )
 
-    story.append(Paragraph("8.4 Before & After Comparisons", h2_style))
-    for s_stem, cap in [
-        ("sample_blue_cast", "Figure 2: Blue-cast underwater scene — Original (left) vs. Enhanced (right)."),
-        ("sample_green_murky", "Figure 3: Green/murky underwater scene — Original (left) vs. Enhanced (right)."),
-        ("sample_low_light_hazy", "Figure 4: Low-light hazy underwater scene — Original (left) vs. Enhanced (right)."),
-    ]:
-        story.append(
-            KeepTogether(
-                [
-                    RLImage(str(FIG_DIR / f"compare_{s_stem}.png"), width=6.45 * inch, height=2.35 * inch),
-                    Paragraph(cap, caption_style),
-                ]
-            )
-        )
+    for idx_cmp, (s_stem, cap) in enumerate(
+        [
+            ("sample_blue_cast", "Figure 2: Blue-cast underwater scene — Original (left) vs. Enhanced (right)."),
+            ("sample_green_murky", "Figure 3: Green/murky underwater scene — Original (left) vs. Enhanced (right)."),
+            ("sample_low_light_hazy", "Figure 4: Low-light hazy underwater scene — Original (left) vs. Enhanced (right)."),
+        ]
+    ):
+        block = [
+            RLImage(str(FIG_DIR / f"compare_{s_stem}.png"), width=6.45 * inch, height=2.35 * inch),
+            Paragraph(cap, caption_style),
+        ]
+        if idx_cmp == 0:
+            block.insert(0, Paragraph("8.4 Before & After Comparisons", h2_style))
+        story.append(KeepTogether(block))
 
     story.append(
         KeepTogether(
