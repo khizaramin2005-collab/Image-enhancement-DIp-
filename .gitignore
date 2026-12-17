@@ -16,3 +16,6 @@ Thumbs.db
 # Generated outputs (keep structure, ignore large regenerated artifacts if needed)
 outputs/
 *.log
+
+# Local SQLite database generated at runtime
+data/*.db

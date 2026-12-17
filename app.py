@@ -16,6 +16,13 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from dip_underwater import PRESETS, EnhancementConfig, enhance_image, evaluate_enhancement
+from dip_underwater.db import (
+    get_audit_logs,
+    get_preset_summary,
+    get_ranked_runs_by_water_type,
+    get_run_history,
+    save_enhancement_run,
+)
 from dip_underwater.pipeline import load_and_resize
 from dip_underwater.visualization import bgr_to_rgb, plot_histogram_comparison
 
@@ -156,8 +163,8 @@ result = enhance_image(input_bgr, config=config)
 ref_resized = load_and_resize(ref_bgr, max_dim=max_dim) if ref_bgr is not None else None
 metrics = evaluate_enhancement(result.original, result.enhanced, reference_bgr=ref_resized)
 
-tab_main, tab_stages, tab_hist, tab_ablation = st.tabs(
-    ["Before & After + Metrics", "Stage-by-Stage Pipeline", "Histograms", "Ablation Comparison"]
+tab_main, tab_stages, tab_hist, tab_ablation, tab_db = st.tabs(
+    ["Before & After + Metrics", "Stage-by-Stage Pipeline", "Histograms", "Ablation Comparison", "Database & History"]
 )
 
 with tab_main:
@@ -280,3 +287,64 @@ with tab_ablation:
         )
 
     st.dataframe(pd.DataFrame(ablation_rows), use_container_width=True, hide_index=True)
+
+
+with tab_db:
+    st.subheader("Experiment Database & Analytics (SQLite)")
+    st.caption("Normalized 3NF schema, ACID transactions, SQL View (vw_preset_summary), Window Function RANK(), and Audit Trigger.")
+
+    c_wt, c_btn = st.columns([2, 1])
+    with c_wt:
+        default_wt = "Blue Cast" if "blue" in image_label.lower() else (
+            "Green / Murky" if "green" in image_label.lower() else (
+                "Low Light / Hazy" if "low" in image_label.lower() else "General Underwater"
+            )
+        )
+        water_options = ["Blue Cast", "Green / Murky", "Low Light / Hazy", "General Underwater"]
+        water_type = st.selectbox("Water Condition Tag", water_options, index=water_options.index(default_wt))
+    with c_btn:
+        st.write("")
+        st.write("")
+        if st.button("Save Current Run to Database", type="primary", use_container_width=True):
+            h_img, w_img = result.original.shape[:2]
+            run_id = save_enhancement_run(
+                file_name=image_label,
+                water_type=water_type,
+                width=w_img,
+                height=h_img,
+                has_reference=ref_resized is not None,
+                preset_name=preset_name,
+                config=config,
+                execution_time_ms=result.total_time_ms,
+                metrics=metrics,
+            )
+            st.success(f"Saved Run #{run_id} atomically (and logged via DB trigger).")
+
+    st.markdown("#### 1. Saved Enhancement Runs (Normalized Join)")
+    filter_wt = st.selectbox("Filter by Water Type", ["All"] + water_options, key="db_filter_wt")
+    history_rows = get_run_history(water_type=filter_wt)
+    if history_rows:
+        st.dataframe(pd.DataFrame(history_rows), use_container_width=True, hide_index=True)
+    else:
+        st.info("No runs saved yet. Click 'Save Current Run to Database' above to log your first experiment.")
+
+    col_v, col_r = st.columns(2)
+    with col_v:
+        st.markdown("#### 2. Preset Summary (`vw_preset_summary` View)")
+        summary_rows = get_preset_summary()
+        if summary_rows:
+            st.dataframe(pd.DataFrame(summary_rows), use_container_width=True, hide_index=True)
+    with col_r:
+        st.markdown("#### 3. Top Runs per Water Type (`RANK()` Window Function)")
+        ranked_rows = get_ranked_runs_by_water_type()
+        if ranked_rows:
+            st.dataframe(pd.DataFrame(ranked_rows), use_container_width=True, hide_index=True)
+        else:
+            st.caption("Save runs to see per-water-type rankings.")
+
+    with st.expander("4. Automatic Audit Logs (Populated by SQL Trigger `trg_log_enhancement_run`)"):
+        audit_rows = get_audit_logs()
+        if audit_rows:
+            st.dataframe(pd.DataFrame(audit_rows), use_container_width=True, hide_index=True)
+        else:
+            st.caption("Audit entries appear automatically whenever a new run is inserted.")
