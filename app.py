@@ -1,4 +1,3 @@
-"""Streamlit GUI for Underwater Image Enhancement (CEN 444)."""
 
 from __future__ import annotations
 
@@ -37,7 +36,6 @@ st.set_page_config(
 )
 
 st.title("Underwater Image Enhancement Using Digital Image Processing")
-st.caption("Bahria University Islamabad | CEN 444 — Khizar Amin & Saif Jahangir")
 
 
 def _pil_to_bgr(pil_img: Image.Image) -> np.ndarray:
